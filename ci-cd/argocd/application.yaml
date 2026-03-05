@@ -1,0 +1,81 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: playwright-automation-app
+  namespace: argocd
+  annotations:
+    # ArgoCD Image Updater annotations
+    argocd-image-updater.argoproj.io/image-list: playwright-automation
+    argocd-image-updater.argoproj.io/playwright-automation.image-spec: your-registry/playwright-automation
+    argocd-image-updater.argoproj.io/playwright-automation.update-strategy: latest
+    # Cập nhật file k8s/deployment.yaml khi image thay đổi
+    argocd-image-updater.argoproj.io/playwright-automation.helm.image-name: image.tag
+    argocd-image-updater.argoproj.io/playwright-automation.write-back-method: git
+    argocd-image-updater.argoproj.io/playwright-automation.git-branch: main
+spec:
+  project: default
+  
+  # Source: Git repository
+  source:
+    repoURL: https://github.com/your-org/playwright-automation
+    targetRevision: main
+    path: k8s/
+    helm:
+      releaseName: playwright-automation
+      values: |
+        image:
+          repository: your-registry/playwright-automation
+          tag: latest
+          pullPolicy: IfNotPresent
+        
+        replicaCount: 2
+        
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+        
+        ingress:
+          enabled: true
+          className: nginx
+          hosts:
+            - host: playwright-automation.example.com
+              paths:
+                - path: /
+                  pathType: Prefix
+  
+  # Destination: Kubernetes cluster
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: playwright-automation
+  
+  # Sync policy
+  syncPolicy:
+    automated:
+      prune: true          # Delete resources not in Git
+      selfHeal: true       # Auto-sync on cluster changes
+      allowEmpty: false
+    
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+    
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  # Revision history limit
+  revisionHistoryLimit: 10
+  
+  # Notifications
+  info:
+    - name: documentation
+      value: https://github.com/your-org/playwright-automation/wiki
+    - name: slack-channel
+      value: '#deployments'

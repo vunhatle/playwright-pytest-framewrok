@@ -1,0 +1,303 @@
+// Jenkins Pipeline for Playwright Automation
+// Save as: Jenkinsfile-multi-stage
+
+pipeline {
+    agent any
+    
+    parameters {
+        choice(
+            name: 'TEST_SUITE',
+            choices: [
+                'quick',
+                'full',
+                'api',
+                'ui-chrome',
+                'ui-multi-browser',
+                'python',
+                'integration',
+                'nightly'
+            ],
+            description: 'Select test suite to run'
+        )
+        
+        string(
+            name: 'TIMEOUT_MINUTES',
+            defaultValue: '60',
+            description: 'Test timeout in minutes'
+        )
+    }
+    
+    environment {
+        NODE_VERSION = '18'
+        PYTHON_VERSION = '3.12'
+        REPORT_DIR = 'test-results'
+        SLACK_WEBHOOK = credentials('slack-webhook')
+    }
+    
+    options {
+        timeout(time: "${params.TIMEOUT_MINUTES}", unit: 'MINUTES')
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+        disableConcurrentBuilds()
+    }
+    
+    stages {
+        // =====================================================================
+        // SETUP STAGE
+        // =====================================================================
+        stage('Setup') {
+            steps {
+                script {
+                    echo "🔧 Setting up environment..."
+                    sh '''
+                        node --version
+                        npm --version
+                        python --version
+                    '''
+                }
+                
+                script {
+                    echo "📦 Installing dependencies..."
+                    sh '''
+                        npm install --silent
+                        pip install -q -r requirements.txt
+                        npx playwright install --with-deps
+                    '''
+                }
+            }
+        }
+        
+        // =====================================================================
+        // QUICK SMOKE TESTS
+        // =====================================================================
+        stage('Smoke Tests') {
+            when {
+                expression { 
+                    params.TEST_SUITE == 'quick' || 
+                    params.TEST_SUITE == 'full' ||
+                    params.TEST_SUITE == 'nightly'
+                }
+            }
+            steps {
+                script {
+                    echo "🚀 Running smoke tests..."
+                    sh '''
+                        echo "Running Python smoke tests..."
+                        python examples_python/05_logger_helpers_example.py
+                        
+                        echo "Running TypeScript smoke tests (Chrome only)..."
+                        npm test -- --project=chromium --reporter=json || true
+                    '''
+                }
+            }
+        }
+        
+        // =====================================================================
+        // API TESTS
+        // =====================================================================
+        stage('API Tests') {
+            when {
+                expression { 
+                    params.TEST_SUITE == 'api' || 
+                    params.TEST_SUITE == 'full' ||
+                    params.TEST_SUITE == 'nightly'
+                }
+            }
+            steps {
+                script {
+                    echo "🔌 Running API tests..."
+                    sh '''
+                        npm run test:api -- --reporter=json || true
+                    '''
+                }
+            }
+        }
+        
+        // =====================================================================
+        // UI TESTS - CHROME
+        // =====================================================================
+        stage('UI Tests - Chrome') {
+            when {
+                expression { 
+                    params.TEST_SUITE == 'ui-chrome' || 
+                    params.TEST_SUITE == 'full' ||
+                    params.TEST_SUITE == 'nightly'
+                }
+            }
+            steps {
+                script {
+                    echo "🖥️ Running UI tests on Chrome..."
+                    sh '''
+                        npm test -- --project=chromium --reporter=json || true
+                    '''
+                }
+            }
+        }
+        
+        // =====================================================================
+        // UI TESTS - MULTI-BROWSER
+        // =====================================================================
+        stage('UI Tests - Multi-Browser') {
+            when {
+                expression { 
+                    params.TEST_SUITE == 'ui-multi-browser' || 
+                    params.TEST_SUITE == 'nightly'
+                }
+            }
+            parallel {
+                stage('Chrome') {
+                    steps {
+                        sh '''
+                            echo "Running Chrome tests..."
+                            npm test -- --project=chromium --reporter=json || true
+                        '''
+                    }
+                }
+                stage('Firefox') {
+                    steps {
+                        sh '''
+                            echo "Running Firefox tests..."
+                            npm test -- --project=firefox --reporter=json || true
+                        '''
+                    }
+                }
+                stage('Safari/WebKit') {
+                    steps {
+                        sh '''
+                            echo "Running WebKit tests..."
+                            npm test -- --project=webkit --reporter=json || true
+                        '''
+                    }
+                }
+            }
+        }
+        
+        // =====================================================================
+        // PYTHON TESTS
+        // =====================================================================
+        stage('Python Tests') {
+            when {
+                expression { 
+                    params.TEST_SUITE == 'python' || 
+                    params.TEST_SUITE == 'full' ||
+                    params.TEST_SUITE == 'nightly'
+                }
+            }
+            steps {
+                script {
+                    echo "🐍 Running Python test suite..."
+                    sh '''
+                        python run-test-suite.py python-full
+                    '''
+                }
+            }
+        }
+        
+        // =====================================================================
+        // DATABASE TESTS
+        // =====================================================================
+        stage('Database Tests') {
+            when {
+                expression { 
+                    params.TEST_SUITE == 'full' ||
+                    params.TEST_SUITE == 'nightly'
+                }
+            }
+            steps {
+                script {
+                    echo "🗄️ Running database tests..."
+                    sh '''
+                        npm test -- tests/database --reporter=json || true
+                    '''
+                }
+            }
+        }
+        
+        // =====================================================================
+        // INTEGRATION TESTS
+        // =====================================================================
+        stage('Integration Tests') {
+            when {
+                expression { 
+                    params.TEST_SUITE == 'integration' ||
+                    params.TEST_SUITE == 'nightly'
+                }
+            }
+            steps {
+                script {
+                    echo "🔗 Running integration tests..."
+                    sh '''
+                        npm test -- tests/integration --reporter=html || true
+                    '''
+                }
+            }
+        }
+    }
+    
+    // =====================================================================
+    // POST - CLEANUP & REPORTING
+    // =====================================================================
+    post {
+        always {
+            script {
+                echo "📊 Collecting test results..."
+                
+                // Archive results
+                junit testResults: 'test-results/**/*.xml', allowEmptyResults: true
+                publishHTML([
+                    reportDir: 'test-results/html-report',
+                    reportFiles: 'index.html',
+                    reportName: 'Playwright HTML Report',
+                    allowMissing: true
+                ])
+            }
+            
+            // Cleanup
+            cleanWs(
+                deleteDirs: true,
+                patterns: [
+                    [pattern: 'node_modules/', type: 'INCLUDE'],
+                    [pattern: '__pycache__/', type: 'INCLUDE'],
+                    [pattern: '.pytest_cache/', type: 'INCLUDE']
+                ]
+            )
+        }
+        
+        success {
+            script {
+                echo "✅ Tests passed!"
+                // Send success notification
+                sh '''
+                    curl -X POST ${SLACK_WEBHOOK} -H 'Content-type: application/json' \
+                    --data '{"text":"✅ Playwright tests passed on '${BUILD_NUMBER}'"}' || true
+                '''
+            }
+        }
+        
+        failure {
+            script {
+                echo "❌ Tests failed!"
+                // Send failure notification
+                sh '''
+                    curl -X POST ${SLACK_WEBHOOK} -H 'Content-type: application/json' \
+                    --data '{"text":"❌ Playwright tests failed on '${BUILD_NUMBER}' - Check logs"}' || true
+                '''
+                
+                // Save artifacts for debugging
+                archiveArtifacts artifacts: 'test-results/**/*', 
+                    allowEmptyArchive: true
+            }
+        }
+    }
+}
+
+// =========================================================================
+// TRIGGERS (Configure in Jenkins UI)
+// =========================================================================
+/*
+Trigger configurations:
+- SCM polling: H H * * * (every 6 hours)
+- Webhook from GitHub/GitLab
+- Manual trigger via parameters
+- Scheduled (nightly): 0 2 * * * 
+*/

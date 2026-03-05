@@ -1,0 +1,180 @@
+# Docker Compose for local CI/CD testing
+version: '3.8'
+
+services:
+  # Jenkins Master
+  jenkins:
+    image: jenkins/jenkins:latest-jdk17
+    container_name: jenkins-master
+    ports:
+      - "8080:8080"    # Jenkins Web UI
+      - "50000:50000"  # Jenkins agent port
+    volumes:
+      - jenkins-data:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - $(which docker):/usr/bin/docker
+    environment:
+      - JENKINS_OPTS=--httpPort=8080 --prefix=/jenkins
+      - JENKINS_JAVA_OPTS=-Xmx1024m -Xms512m
+    networks:
+      - cicd-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/jenkins/login"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ArgoCD Server
+  argocd-server:
+    image: quay.io/argoproj/argocd:latest
+    container_name: argocd-server
+    command: argocd-server --insecure
+    ports:
+      - "8081:8080"
+    volumes:
+      - argocd-data:/var/lib/argocd
+    networks:
+      - cicd-network
+    restart: unless-stopped
+    environment:
+      - ARGOCD_INSECURE=true
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ArgoCD Repository Server
+  argocd-repo-server:
+    image: quay.io/argoproj/argocd:latest
+    container_name: argocd-repo-server
+    command: argocd-repo-server
+    ports:
+      - "8082:8081"
+    volumes:
+      - argocd-data:/var/lib/argocd
+    networks:
+      - cicd-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ArgoCD Application Controller
+  argocd-controller:
+    image: quay.io/argoproj/argocd:latest
+    container_name: argocd-controller
+    command: argocd-application-controller
+    volumes:
+      - argocd-data:/var/lib/argocd
+    networks:
+      - cicd-network
+    restart: unless-stopped
+    environment:
+      - ARGOCD_INSECURE=true
+
+  # SonarQube (Code Quality)
+  sonarqube:
+    image: sonarqube:latest
+    container_name: sonarqube
+    ports:
+      - "9000:9000"
+    environment:
+      - SONAR_JDBC_URL=jdbc:postgresql://postgres:5432/sonarqube
+      - SONAR_JDBC_USERNAME=sonar
+      - SONAR_JDBC_PASSWORD=sonar
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+    networks:
+      - cicd-network
+    depends_on:
+      - postgres
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/api/system/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # PostgreSQL for SonarQube
+  postgres:
+    image: postgres:15-alpine
+    container_name: postgres-sonarqube
+    environment:
+      - POSTGRES_USER=sonar
+      - POSTGRES_PASSWORD=sonar
+      - POSTGRES_DB=sonarqube
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - cicd-network
+    restart: unless-stopped
+
+  # Docker Registry (local)
+  registry:
+    image: registry:2
+    container_name: docker-registry
+    ports:
+      - "5000:5000"
+    volumes:
+      - registry-data:/var/lib/registry
+    networks:
+      - cicd-network
+    environment:
+      - REGISTRY_STORAGE_DELETE_ENABLED=true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/v2/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # Prometheus (Monitoring)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+    networks:
+      - cicd-network
+    restart: unless-stopped
+
+  # Grafana (Visualization)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_USER=admin
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks:
+      - cicd-network
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  jenkins-data:
+  argocd-data:
+  sonarqube-data:
+  sonarqube-extensions:
+  postgres-data:
+  registry-data:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  cicd-network:
+    driver: bridge

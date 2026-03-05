@@ -1,0 +1,34 @@
+# Playwright & Browser Automation
+playwright>=1.40.0
+
+# Testing Framework
+pytest>=7.4.0
+pytest-asyncio>=0.21.0
+pytest-xdist>=3.5.0
+pytest-timeout>=2.2.0
+
+# Database Drivers
+mysql-connector-python>=8.0.0
+# Uncomment if using other databases:
+# psycopg2-binary>=2.9.0  # PostgreSQL
+# pymongo>=4.0.0  # MongoDB
+
+# HTTP & API Testing
+requests>=2.31.0
+httpx>=0.25.0
+
+# Utilities
+python-dotenv>=1.0.0
+faker>=20.0.0
+
+# Data Processing
+pandas>=2.0.0
+
+# Logging & Monitoring
+colorlog>=6.8.0
+
+# Code Quality (Optional)
+black>=23.12.0
+flake8>=6.1.0
+pylint>=3.0.0
+

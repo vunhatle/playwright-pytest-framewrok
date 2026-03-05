@@ -1,0 +1,14 @@
+<testsuites id="" name="" tests="5" failures="0" skipped="0" errors="0" time="1.9561080000000002">
+<testsuite name="api\api-basic.spec.ts" timestamp="2026-02-03T16:14:00.458Z" hostname="chromium" tests="5" failures="0" skipped="0" time="2.026" errors="0">
+<testcase name="API Tests - Data Driven › GET /users - Get all users" classname="api\api-basic.spec.ts" time="0.536">
+</testcase>
+<testcase name="API Tests - Data Driven › GET /posts - Get all posts" classname="api\api-basic.spec.ts" time="0.505">
+</testcase>
+<testcase name="API Tests - Multi-Environment › API responds in dev environment" classname="api\api-basic.spec.ts" time="0.033">
+</testcase>
+<testcase name="API Tests - Multi-Environment › GET endpoint returns valid JSON" classname="api\api-basic.spec.ts" time="0.535">
+</testcase>
+<testcase name="API Tests - Multi-Environment › API response includes proper headers" classname="api\api-basic.spec.ts" time="0.417">
+</testcase>
+</testsuite>
+</testsuites>

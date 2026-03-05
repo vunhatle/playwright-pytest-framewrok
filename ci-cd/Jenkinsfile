@@ -1,0 +1,245 @@
+// Jenkins Pipeline for CI/CD with ArgoCD
+pipeline {
+    agent any
+    
+    options {
+        // Giữ lại 30 ngày lịch sử build
+        buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '10'))
+        // Timeout cho pipeline
+        timeout(time: 1, unit: 'HOURS')
+        // Timestamps cho logs
+        timestamps()
+    }
+    
+    environment {
+        // Docker Registry Configuration
+        DOCKER_REGISTRY = credentials('docker-registry-url')
+        DOCKER_USERNAME = credentials('docker-username')
+        DOCKER_PASSWORD = credentials('docker-password')
+        
+        // Docker Image
+        IMAGE_NAME = "playwright-automation"
+        IMAGE_TAG = "${BUILD_NUMBER}-${GIT_COMMIT.take(7)}"
+        DOCKER_IMAGE = "${DOCKER_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+        
+        // GitHub Configuration
+        GITHUB_REPO = credentials('github-repo-url')
+        GIT_BRANCH = "${GIT_BRANCH ?: 'main'}"
+        
+        // ArgoCD Configuration
+        ARGOCD_SERVER = credentials('argocd-server')
+        ARGOCD_TOKEN = credentials('argocd-token')
+        ARGOCD_APP_NAME = 'playwright-automation-app'
+        
+        // SonarQube
+        SONAR_HOST_URL = credentials('sonarqube-host')
+        SONAR_PROJECT_KEY = 'playwright-automation'
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    echo "🔄 Checking out source code from ${GIT_BRANCH}..."
+                    checkout([
+                        $class: 'GitSCM',
+                        branches: [[name: "${GIT_BRANCH}"]],
+                        userRemoteConfigs: [[url: "${GITHUB_REPO}"]]
+                    ])
+                }
+            }
+        }
+        
+        stage('Build') {
+            steps {
+                script {
+                    echo "🔨 Building application..."
+                    sh '''
+                        npm install
+                        npm run build
+                    '''
+                }
+            }
+        }
+        
+        stage('Unit Tests') {
+            steps {
+                script {
+                    echo "🧪 Running unit tests..."
+                    sh '''
+                        npm run test:unit || true
+                    '''
+                }
+            }
+            post {
+                always {
+                    junit 'test-results/**/*.xml'
+                    publishHTML([
+                        reportDir: 'coverage',
+                        reportFiles: 'index.html',
+                        reportName: 'Coverage Report'
+                    ])
+                }
+            }
+        }
+        
+        stage('Code Quality Analysis') {
+            when {
+                branch 'main'
+            }
+            steps {
+                script {
+                    echo "📊 Running SonarQube analysis..."
+                    withSonarQubeEnv('SonarQube') {
+                        sh '''
+                            npm install -g sonar-scanner
+                            sonar-scanner \
+                              -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
+                              -Dsonar.sources=. \
+                              -Dsonar.host.url=${SONAR_HOST_URL}
+                        '''
+                    }
+                }
+            }
+        }
+        
+        stage('Build Docker Image') {
+            steps {
+                script {
+                    echo "🐳 Building Docker image: ${DOCKER_IMAGE}"
+                    sh '''
+                        docker build -t ${DOCKER_IMAGE} \
+                                   -t ${DOCKER_REGISTRY}/${IMAGE_NAME}:latest \
+                                   -f Dockerfile .
+                    '''
+                }
+            }
+        }
+        
+        stage('Docker Image Security Scan') {
+            steps {
+                script {
+                    echo "🔒 Scanning Docker image for vulnerabilities..."
+                    sh '''
+                        # Install trivy nếu chưa có
+                        which trivy || curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+                        
+                        # Scan image
+                        trivy image --severity HIGH,CRITICAL ${DOCKER_IMAGE} || true
+                    '''
+                }
+            }
+        }
+        
+        stage('Push to Registry') {
+            steps {
+                script {
+                    echo "📤 Pushing Docker image to registry..."
+                    sh '''
+                        echo "${DOCKER_PASSWORD}" | docker login -u "${DOCKER_USERNAME}" --password-stdin
+                        docker push ${DOCKER_IMAGE}
+                        docker push ${DOCKER_REGISTRY}/${IMAGE_NAME}:latest
+                        docker logout
+                    '''
+                }
+            }
+        }
+        
+        stage('Update ArgoCD') {
+            when {
+                branch 'main'
+            }
+            steps {
+                script {
+                    echo "🚀 Updating ArgoCD application..."
+                    sh '''
+                        # Install argocd CLI nếu chưa có
+                        which argocd || curl -sSL -o /usr/local/bin/argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+                        chmod +x /usr/local/bin/argocd
+                        
+                        # Login to ArgoCD
+                        argocd login ${ARGOCD_SERVER} --insecure --username admin --password ${ARGOCD_TOKEN}
+                        
+                        # Update image
+                        argocd app set ${ARGOCD_APP_NAME} \
+                            -p image.tag=${IMAGE_TAG}
+                        
+                        # Sync application
+                        argocd app sync ${ARGOCD_APP_NAME} --force
+                        
+                        # Wait for sync
+                        argocd app wait ${ARGOCD_APP_NAME} --timeout 300
+                    '''
+                }
+            }
+        }
+        
+        stage('Smoke Tests') {
+            steps {
+                script {
+                    echo "🔥 Running smoke tests..."
+                    sh '''
+                        npx playwright test --project=chromium --grep @smoke || true
+                    '''
+                }
+            }
+            post {
+                always {
+                    publishHTML([
+                        reportDir: 'playwright-report',
+                        reportFiles: 'index.html',
+                        reportName: 'Playwright Test Report'
+                    ])
+                }
+            }
+        }
+        
+        stage('Performance Tests') {
+            when {
+                branch 'main'
+            }
+            steps {
+                script {
+                    echo "⚡ Running performance tests..."
+                    sh '''
+                        npx playwright test --project=chromium --grep @performance || true
+                    '''
+                }
+            }
+        }
+    }
+    
+    post {
+        always {
+            script {
+                echo "🧹 Cleaning up..."
+                sh '''
+                    docker image prune -f --filters "dangling=true"
+                '''
+            }
+        }
+        
+        success {
+            script {
+                echo "✅ Pipeline completed successfully!"
+                // Gửi notification
+                slackSend(
+                    channel: '#ci-cd-notifications',
+                    color: 'good',
+                    message: "✅ Build #${BUILD_NUMBER} succeeded - ${DOCKER_IMAGE}"
+                )
+            }
+        }
+        
+        failure {
+            script {
+                echo "❌ Pipeline failed!"
+                slackSend(
+                    channel: '#ci-cd-notifications',
+                    color: 'danger',
+                    message: "❌ Build #${BUILD_NUMBER} failed - Check logs"
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,65 @@
+name: Performance Tests
+
+on:
+  schedule:
+    - cron: '0 3 * * 0' # Weekly on Sunday at 3 AM UTC
+  workflow_dispatch:
+
+env:
+  NODE_ENV: staging
+
+jobs:
+  performance-test:
+    name: Performance & Load Testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Run performance tests
+        run: npm test -- --grep "@performance"
+      - name: Generate performance report
+        if: always()
+        run: |
+          echo "Performance test execution completed"
+      - name: Upload performance results
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: performance-test-results
+          path: test-results/
+          retention-days: 90
+
+  accessibility-test:
+    name: Accessibility Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Run accessibility tests
+        run: npm test -- --grep "@accessibility"
+        continue-on-error: true
+      - name: Upload accessibility results
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: accessibility-test-results
+          path: test-results/
+          retention-days: 90

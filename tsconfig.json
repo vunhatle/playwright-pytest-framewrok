@@ -1,0 +1,45 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "CommonJS",
+    "lib": ["ES2020", "DOM"],
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "strict": true,  // ✅ Strict mode enabled
+    "noImplicitAny": true,  // ✅ No implicit any
+    "strictNullChecks": true,  // ✅ Strict null checks
+    "strictFunctionTypes": true,  // ✅ Strict function types
+    "strictBindCallApply": true,  // ✅ Strict bind/call/apply
+    "strictPropertyInitialization": true,  // ✅ Strict property init
+    "noImplicitThis": true,  // ✅ No implicit this
+    "alwaysStrict": true,  // ✅ Always strict
+    "noUnusedLocals": true,  // ✅ Warn unused locals
+    "noUnusedParameters": true,  // ✅ Warn unused parameters
+    "noImplicitReturns": true,  // ✅ Require explicit returns
+    "noFallthroughCasesInSwitch": true,  // ✅ No fallthrough in switch
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "outDir": "dist",
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "paths": {
+      "@config/*": ["./config/*"],
+      "@pages/*": ["./pages/*"],
+      "@fixtures/*": ["./fixtures/*"],
+      "@constants/*": ["./constants/*"],
+      "@utils/*": ["./utils/*"]
+    }
+  },
+  "include": [
+    "config/**/*",
+    "pages/**/*",
+    "fixtures/**/*",
+    "constants/**/*",
+    "utils/**/*",
+    "tests/**/*",
+    "playwright.config.ts"
+  ],
+  "exclude": ["node_modules", "dist", "test-results"]
+}

@@ -1,0 +1,63 @@
+# .dockerignore - Exclude files từ Docker build context
+# Giảm build time và image size
+
+# Version control
+.git
+.gitignore
+.github
+.gitlab-ci.yml
+
+# Development
+node_modules
+npm-debug.log
+npm-shrinkwrap.json
+yarn-error.log
+.yarn-cache
+.pnpm-lock.yaml
+
+# IDE & Editors
+.vscode
+.idea
+*.swp
+*.swo
+*.swn
+*~
+.DS_Store
+.env
+.env.local
+.env.*.local
+
+# Testing
+.nyc_output
+coverage
+__pycache__
+*.pyc
+
+# Temporary files
+tmp
+temp
+*.tmp
+
+# Docker
+Dockerfile
+docker-compose.yml
+docker-compose.*.yml
+
+# CI/CD
+.github
+.gitlab-ci.yml
+Jenkinsfile
+.circleci
+
+# Documentation
+README.md
+docs
+*.md
+LICENSE
+
+# Build outputs
+dist
+build
+out
+*.tar.gz
+*.zip
